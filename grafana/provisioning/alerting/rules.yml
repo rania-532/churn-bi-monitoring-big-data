@@ -1,0 +1,31 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: churn-monitoring
+    folder: Churn
+    interval: 10s
+    rules:
+      - uid: lag-high
+        title: Kafka consumer lag eleve
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: critical}
+        annotations: {summary: "Retard Kafka > 500 messages (~20 s) : les predictions ne sont plus temps reel"}
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, expr: kafka_consumer_lag, instant: true, intervalMs: 1000, maxDataPoints: 43200}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, datasource: {type: __expr__, uid: __expr__}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              datasource: {type: __expr__, uid: __expr__}
+              conditions: [{evaluator: {type: gt, params: [500]}}]

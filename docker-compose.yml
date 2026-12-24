@@ -1,0 +1,31 @@
+services:
+  postgres:            # = couche analytique "Gold" du Lakehouse (simulée)
+    image: postgres:16
+    environment: {POSTGRES_USER: churn, POSTGRES_PASSWORD: churn, POSTGRES_DB: lakehouse}
+    volumes: ["./db/init.sql:/docker-entrypoint-initdb.d/init.sql"]
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U churn -d lakehouse"], interval: 3s, retries: 20}
+  simulator:           # flux simulé : prédictions + métriques Kafka
+    build: ./simulator
+    depends_on: {postgres: {condition: service_healthy}}
+    ports: ["8000:8000"]
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes: ["./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml"]
+    ports: ["9090:9090"]
+  grafana:             # monitoring technique + alerte
+    image: grafana/grafana:11.2.0
+    environment: {GF_SECURITY_ADMIN_USER: admin, GF_SECURITY_ADMIN_PASSWORD: admin}
+    volumes: ["./grafana/provisioning:/etc/grafana/provisioning"]
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+  superset:            # BI métier
+    build: ./superset
+    environment: {SUPERSET_CONFIG_PATH: /app/superset_config.py}
+    volumes: ["./superset/superset_config.py:/app/superset_config.py"]
+    ports: ["8088:8088"]
+    depends_on: {postgres: {condition: service_healthy}}
+    command: >
+      bash -c "superset db upgrade &&
+      superset fab create-admin --username admin --firstname Admin --lastname Admin --email admin@local.dev --password admin || true;
+      superset init && /usr/bin/run-server.sh"
